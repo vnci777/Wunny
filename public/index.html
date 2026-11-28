@@ -545,6 +545,8 @@ button.linkish:hover{text-decoration-color:currentColor}
 .spic.lost figcaption small{color:#56677D}
 .done-art.streak-pic{width:160px;height:160px;object-fit:contain;border-radius:32px;box-shadow:0 6px 0 #f0c9a8,0 20px 40px -14px rgba(226,84,27,.5)}
 .demo-pic{width:96px;height:96px;object-fit:contain;margin:0 auto 4px}
+.hb-art{width:min(260px,70vw);aspect-ratio:1/1;object-fit:contain;border-radius:24px;margin:0 auto;box-shadow:0 5px 0 #f0c9a8,0 18px 36px -16px rgba(226,84,27,.5)}
+.hb-eyebrow{margin:4px 0 0;text-align:center;font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#1677F2}
 .ig-art{width:72px;height:72px;object-fit:contain;margin:0 auto}
 .ig-field{display:flex;align-items:center;gap:6px;margin-top:6px;padding:0 14px;border-radius:14px;border:1.5px solid #CFE3FF;background:#fff}
 .ig-field:focus-within{border-color:var(--sky,#3AA7FF);box-shadow:0 0 0 3px rgba(58,167,255,.2)}
@@ -1311,6 +1313,13 @@ img{height:auto}
   <div class="dlg-h"><h2 id="tonesTitle">Tones guide</h2><button class="icon-btn" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div id="tonesBox" style="display:flex;flex:1;min-height:0"></div>
 </div></dialog>
+<dialog id="hbDlg" aria-labelledby="hbTitle"><div class="dlg">
+  <img class="hb-art" src="art/streak/day-14.webp" alt="Wunny and friends celebrating">
+  <p class="hb-eyebrow">Last day</p>
+  <h2 id="hbTitle" style="margin:0;font-size:26px;letter-spacing:-.03em;text-align:center">You made it, Harley!</h2>
+  <p class="lead" style="text-align:center;margin:0">Congratulations on reaching the last day of Wunny. Thank you for learning with us. Wunny and the whole crew are so proud of you!</p>
+  <div class="row" style="justify-content:center;margin-top:6px"><button class="btn" type="button" id="hbOk">Thanks, Wunny!</button></div>
+</div></dialog>
 <dialog id="igDlg" aria-labelledby="igTitle"><div class="dlg">
   <img class="ig-art" id="igArt" alt="">
   <h2 id="igTitle" style="margin:0;font-size:24px;letter-spacing:-.03em;text-align:center">Want reminders from Wunny?</h2>
@@ -1914,6 +1923,14 @@ const IG_USERS = ["rhysmercado"];
 let igAskedThisLoad = false;
 function igState(){ try{ return JSON.parse(lsGet("wunny-ig-"+AUTH.profile.username) || "{}"); }catch(e){ return {}; } }
 function igSave(v){ lsSet("wunny-ig-"+AUTH.profile.username, JSON.stringify(v)); }
+/* One-time thank-you for Harley (harlesthorp) for reaching the last day. */
+function harleyCongrats(){
+  if(!AUTH.profile || AUTH.profile.username !== "harlesthorp" || lsGet("wunny-hb-harlesthorp")) return;
+  const d = $("#hbDlg"); if(!d || d.open || document.querySelector("dialog[open]")) return;
+  lsSet("wunny-hb-harlesthorp", "1");
+  $("#hbOk").onclick = () => d.close();
+  d.showModal(); try{ confetti(); }catch(e){}
+}
 function igAsk(){
   if(igAskedThisLoad || !AUTH.profile || !IG_USERS.includes(AUTH.profile.username)) return;
   const st = igState();
@@ -1940,7 +1957,7 @@ function igAsk(){
   d.showModal(); setTimeout(()=>$("#igHandle").focus(), 50);
 }
 function renderHome(){
-  setTimeout(igAsk, 900);
+  setTimeout(()=>{ harleyCongrats(); igAsk(); }, 900);
   const nx = nextIndex(), ls = liveStreak(), doneN = Object.keys(S.done).length;
   const restToday = nx!==-1 && lessonState(nx)==="tomorrow";
   let hero;
