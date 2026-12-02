@@ -372,6 +372,11 @@ dialog[open]{animation:rise .25s ease both}
 .showpw{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);font-weight:600;align-self:flex-start}
 .showpw input{width:18px;height:18px;accent-color:var(--blue)}
 .fine{margin:0;font-size:12.5px;color:var(--muted);text-align:center}
+.demo-cta{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 14px;border-radius:16px;background:#EEF6FF;border:1px solid #D6E6FF}
+.demo-cta p{margin:0;flex:1 1 auto;font-size:13.5px;font-weight:600;color:var(--ink);line-height:1.35}
+.demo-cta p b{color:#0B58C9}
+.demo-cta .btn{flex:0 0 auto;width:auto;min-height:40px;padding:0 16px;font-size:14px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.demo-cta .btn svg{width:18px;height:18px;flex:0 0 18px}
 .acct{font-weight:700}
 @media (max-width:520px){.chip.acct{display:none}}
 .top .wrap{flex-wrap:wrap}
@@ -2619,6 +2624,8 @@ function authHTML(mode, msg){
     <button type="button" role="tab" aria-selected="${mode==="signup"}" data-auth="signup">Sign up</button>
     <button type="button" role="tab" aria-selected="${mode==="login" || mode==="forgot"}" data-auth="login">Log in</button></div>`;
   const pw = `<label class="showpw"><input type="checkbox" data-showpw> Show password</label>`;
+  const demoCta = `<div class="demo-cta"><p><b>In the Wunny demo?</b> Skip the password and jump right in.</p>
+    <button class="btn shine" type="button" data-auth="demo">${IC.people}Join the demo</button></div>`;
   const perks = `<ul class="perks"><li>${IC.check}Keep your streak going</li><li>${IC.check}Pick up on any device</li><li>${IC.check}${ALL.length} lessons, 10 minutes a day</li><li class="perk-ubc">${IC.cap}Built by students at UBC</li></ul>`;
   const intro = mode==="signup"
     ? `<div class="auth-intro"><span class="pill"><span class="dot"></span>10 minutes of Cantonese a day</span>
@@ -2653,6 +2660,18 @@ function authHTML(mode, msg){
       <button class="btn shine" type="submit">Log in</button>
       <p class="fine"><button class="linkish" type="button" data-auth="forgot">Forgot your password?</button></p>
     </form>`;
+  if(mode==="demo") return `<div class="auth-intro"><span class="pill"><span class="dot"></span>Wunny demo</span>
+        <h2 id="authTitle">Join the <span class="g">demo</span></h2>
+        <p class="lead">Just type your name. We'll set up your account and take you straight into the demo room.</p>${perks}</div>
+    <div class="auth-form">${tabs}<form class="gform" id="demoForm" novalidate>
+      <div class="field"><label for="dmUser">Your name</label>
+        <p class="rule" id="dmRule">Your <b>first and last name</b> as one word, all lowercase. Jane Doe would type <b>janedoe</b>.</p>
+        <input class="inp" id="dmUser" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="32" placeholder="firstnamelastname" aria-describedby="dmRule"></div>
+      <p class="gerr" id="gErr" role="alert">${esc(msg)}</p>
+      <button class="btn shine" type="submit">Join the demo</button>
+      <p class="fine">Your password is the demo room password, so you can log back in any time. Other players in the room see your name and score.</p>
+      <p class="fine"><button class="linkish" type="button" data-auth="signup">Not in the demo? Make a normal account</button></p>
+    </form></div>`;
   if(mode==="forgot") return `<div class="auth-intro"><span class="pill"><span class="dot"></span>Password help</span>
         <h2 id="authTitle">Forgot your <span class="g">password?</span></h2>
         <p class="lead">No problem. Tell us your username and the Wunny team will reset it for you.</p>${perks}</div>
@@ -2666,7 +2685,7 @@ function authHTML(mode, msg){
       <button class="btn shine" type="submit">Send to the Wunny team</button>
       <p class="fine"><button class="linkish" type="button" data-auth="login">Back to log in</button></p>
     </form></div>`;
-  return intro + `<div class="auth-form">${tabs}${form}</div>`;
+  return intro + `<div class="auth-form">${tabs}${demoCta}${form}</div>`;
 }
 
 function pendingHTML(name, msg){
@@ -2736,6 +2755,20 @@ async function submitAuth(form){
     }catch(e){ busy(false); gErr(e.message); }
     return;
   }
+  if(form.id==="demoForm"){
+    const u = $("#dmUser").value.trim().toLowerCase();
+    if(!u) return gErr("Type your first and last name as one word, like janedoe.");
+    if(!/^[a-z]+$/.test(u)) return gErr("Use lowercase English letters only, a to z, with no spaces.");
+    if(u.length < 2) return gErr("That looks too short. Use your first and last name together.");
+    busy(true, "Joining the demo…");
+    try{
+      const hasLocal = Object.keys(S.done).length > 0 || (S.xp||0) > 0;
+      const r = await api("/demo", {method:"POST", body:{username:u, progress: hasLocal ? S : null}});
+      await signedIn(r, r.isNew, true);
+      if(r.room && AUTH.profile){ G.room = r.room; G.roster = r.roster || []; G.speed = 0; G.seen = []; G.li = -1; startGroup(); }
+    }catch(e){ busy(false); gErr(e.message); }
+    return;
+  }
   if(form.id==="signupForm"){
     const u = $("#suUser").value.trim(), p = $("#suPass").value, p2 = $("#suPass2").value;
     if(!u) return gErr("Enter a username: your first and last name together, like janedoe.");
@@ -2758,7 +2791,7 @@ async function submitAuth(form){
   }
 }
 
-async function signedIn(r, isNew){
+async function signedIn(r, isNew, demo){
   if(r.token){ AUTH.token = r.token; lsSet(TOKEN_KEY, r.token); }
   if(r.user && r.user.pending){ AUTH.profile = null; AUTH.pending = r.user.username; return openPending(); }
   AUTH.profile = r.user;
@@ -2777,6 +2810,7 @@ async function signedIn(r, isNew){
     d.classList.remove("leaving"); d.close();
   }
   route();
+  if(demo){ if(amAdmin()) adminAlert(); return; }
   toast(isNew ? `Welcome to Wunny, ${r.user.username}!` : `Welcome back, ${r.user.username}!`);
   if(isNew){ sfxWin(); confetti(); }
   setTimeout(()=>{ if(isNew && !S.intro) openIntro(showTips); else showTips(); }, isNew ? 1300 : 500);

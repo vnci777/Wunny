@@ -92,6 +92,9 @@ const fingerprint = (t) => crypto.createHash("sha256").update("wunny|" + String(
 const BONUS_HASH = "9b1103eb50f81edd656b26f3baa16b23de30ea3f6e072af8b2e4c7de16cdd5a3";
 const ROOMS = { demo: "256568f57b3368297b8c27dd5a5a38269427071a9a1f45004f2aac936dab76bb" };
 const ROOM_SEEN_MS = 40000;
+// Demo learners' accounts all use the demo room password. This is a ready-made scrypt hash of it,
+// so the password itself never sits in the code. If DEMO_ROOM_PASSWORD is set on Netlify, that one is used instead.
+const DEMO_LOGIN = { salt: "ZU09vDr3QvddsGx8Fnii1Q==", hash: "CirIuIMIrjeKp46XIL4aTsTrq8eJTmMqa37CdVH1qS1jivC/eHlMR7jw06wzyCq7hLVy49MnMr9L6NIZjUJh7Q==" };
 const sameHash = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 // The bonus lesson lives here, not in the page, so nobody can read it before they unlock it.
@@ -116,6 +119,8 @@ export function makeHandler(store, getEnv = () => undefined) {
     const want = room === "demo" && getEnv("DEMO_ROOM_PASSWORD") ? fingerprint(getEnv("DEMO_ROOM_PASSWORD")) : ROOMS[room];
     return sameHash(fingerprint(pw), want);
   };
+  const demoLogin = async () => (getEnv("DEMO_ROOM_PASSWORD") ? hashPassword(getEnv("DEMO_ROOM_PASSWORD")) : { ...DEMO_LOGIN });
+  const demoPassword = (u) => (getEnv("DEMO_ROOM_PASSWORD") ? checkPassword(getEnv("DEMO_ROOM_PASSWORD"), u) : Promise.resolve(u.salt === DEMO_LOGIN.salt && u.hash === DEMO_LOGIN.hash));
   const memberKey = (room, name) => `rooms/${room}/${name}`;
   // Everyone seen in the room in the last 40 seconds, best score first.
   async function roster(room) {
@@ -229,6 +234,50 @@ export function makeHandler(store, getEnv = () => undefined) {
         }
         const token = await newSession(username);
         return json(201, { token, user: publicUser(user), progress: user.progress, epoch: 0 });
+      }
+
+      // "Join the demo" on the sign-up / log-in screen: one tap with just a name.
+      // New names get an account with the demo room password; returning demo learners are logged back in.
+      // Either way they're put straight into the demo room.
+      if (path === "/demo" && method === "POST") {
+        const b = await readBody(req);
+        const username = String(b.username || "").trim().toLowerCase();
+        if (!USERNAME.test(username))
+          return json(400, { error: "Type your first and last name as one word, lowercase letters only. Example: janedoe." });
+        let user = await getUser(username);
+        let isNew = false;
+        if (user) {
+          if (!(await demoPassword(user)))
+            return json(409, { error: "That name already has a Wunny account with its own password. Log in, then tap Join the demo room." });
+          if (await store.get("declined/" + username, { type: "json" }))
+            return json(401, { declined: true, error: "The Wunny team couldn't verify that name. Sign up with your real first and last name." });
+        } else {
+          if (blockedName(username))
+            return json(400, { error: "That doesn't look like a real first and last name. Wunny only makes accounts for real names." });
+          const now = Date.now();
+          user = { username, ...(await demoLogin()), demo: true, created: now, lastSeen: now, progress: cleanProgress(b.progress), fails: 0, lockUntil: 0 };
+          const why = gibberishReasons(username);
+          if (why.length) user.pending = true;
+          await store.delete("declined/" + username);
+          if (why.length) {
+            const id = now + "-" + crypto.randomBytes(4).toString("hex");
+            await store.setJSON("messages/" + id, {
+              id, kind: "verify", name: "Name check", username, reasons: why, created: now,
+              message: `${username} joined the demo, but the name was flagged as possible gibberish (${why.join(", ")}). Accept it if it's a real name, or decline it.`,
+            });
+          }
+          isNew = true;
+        }
+        user.fails = 0;
+        user.lockUntil = 0;
+        user.lastSeen = Date.now();
+        await putUser(user);
+        const token = await newSession(username);
+        const out = { token, user: publicUser(user), progress: user.progress, epoch: user.epoch || 0, isNew };
+        if (user.pending) return json(isNew ? 201 : 200, out);
+        const now = Date.now();
+        await store.setJSON(memberKey("demo", username), { username, score: 0, speed: 0, round: 1, joined: now, at: now });
+        return json(isNew ? 201 : 200, { ...out, room: "demo", roster: await roster("demo") });
       }
 
       if (path === "/login" && method === "POST") {
