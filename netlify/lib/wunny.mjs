@@ -246,24 +246,20 @@ export function makeHandler(store, getEnv = () => undefined) {
         return json(201, { token, user: publicUser(user), progress: user.progress, epoch: 0 });
       }
 
-      // "Join the demo" on the sign-up / log-in screen: no account. Demo learners type a name for the
-      // scoreboard and the room password. Nothing is kept: the guest pass and scoreboard spot are deleted
-      // when they leave, and anything left behind is cleared after a few hours.
+      // "Join the demo" on the sign-up / log-in screen: no account and no name. Demo learners only type the
+      // room password and show up as "Guest 1234". The guest pass and scoreboard spot are deleted when they
+      // leave, and anything left behind is cleared after a few hours.
       if (path === "/demo" && method === "POST") {
         const b = await readBody(req);
-        const name = String(b.name || "").trim().replace(/\s+/g, " ");
-        if (!/^[A-Za-z][A-Za-z '-]{0,23}$/.test(name))
-          return json(400, { error: "Type your first name using English letters, like Jane." });
-        if (blockedName(name.toLowerCase().replace(/[^a-z]/g, "")))
-          return json(400, { error: "Please use your real first name. It shows on the room scoreboard." });
         if (!roomOK("demo", String(b.password || ""))) {
           await new Promise((r) => setTimeout(r, 600));
           return json(403, { error: "That's not the demo password. Ask the Wunny team for it." });
         }
         const token = crypto.randomBytes(32).toString("base64url");
         const id = "guest-" + crypto.randomBytes(6).toString("hex");
+        const name = "Guest " + crypto.randomInt(1000, 10000);
         const now = Date.now();
-        await store.setJSON(guestKey(token), { id, name, room: "demo", created: now });
+        await store.setJSON(guestKey(token), { id, room: "demo", created: now });
         await store.setJSON(memberKey("demo", id), { username: name, guest: true, score: 0, speed: 0, round: 1, joined: now, at: now });
         return json(200, { guest: token, me: id, name, room: "demo", roster: await roster("demo") });
       }

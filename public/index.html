@@ -2661,16 +2661,14 @@ function authHTML(mode, msg){
     </form>`;
   if(mode==="demo") return `<div class="auth-intro"><span class="pill"><span class="dot"></span>Wunny demo</span>
         <h2 id="authTitle">Join the <span class="g">demo</span></h2>
-        <p class="lead">No account needed. Type your first name and the demo password to go straight into the demo room.</p><ul class="perks"><li>${IC.check}No account or email needed</li><li>${IC.check}Your name is removed when you leave</li><li>${IC.check}Learn alongside everyone in the room</li></ul></div>
+        <p class="lead">No account needed. Type the demo password to go straight into the demo room.</p><ul class="perks"><li>${IC.check}No account, name or email needed</li><li>${IC.check}You show up as a guest on the scoreboard</li><li>${IC.check}Learn alongside everyone in the room</li></ul></div>
     <div class="auth-form">${tabs}<form class="gform" id="demoForm" novalidate>
-      <div class="field"><label for="dmName">Your first name</label>
-        <input class="inp" id="dmName" autocomplete="given-name" autocorrect="off" spellcheck="false" maxlength="24" placeholder="Jane"></div>
       <div class="field"><label for="dmPass">Demo password</label>
         <input class="inp" id="dmPass" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
       ${pw}
       <p class="gerr" id="gErr" role="alert">${esc(msg)}</p>
       <button class="btn shine ok" type="submit">Join the demo</button>
-      <p class="fine">Ask the Wunny team for the demo password. Nothing from the demo is saved to an account.</p>
+      <p class="fine">Ask the Wunny team for the demo password. Nothing from the demo is saved.</p>
       <p class="fine"><button class="linkish" type="button" data-auth="signup">Not in the demo? Make a normal account</button></p>
     </form></div>`;
   if(mode==="forgot") return `<div class="auth-intro"><span class="pill"><span class="dot"></span>Password help</span>
@@ -2757,13 +2755,11 @@ async function submitAuth(form){
     return;
   }
   if(form.id==="demoForm"){
-    const name = $("#dmName").value.trim(), password = $("#dmPass").value;
-    if(!name) return gErr("Type your first name, like Jane.");
-    if(!/^[A-Za-z][A-Za-z '-]{0,23}$/.test(name)) return gErr("Use English letters for your name, like Jane.");
+    const password = $("#dmPass").value;
     if(!password) return gErr("Type the demo password.");
     busy(true, "Joining the demo…");
     try{
-      const r = await api("/demo", {method:"POST", body:{name, password}});
+      const r = await api("/demo", {method:"POST", body:{password}});
       G.guest = r.guest; G.me = r.me; G.name = r.name;
       G.room = r.room; G.roster = r.roster || []; G.speed = 0; G.seen = []; G.li = -1;
       const d = $("#authDlg"); if(d.open) d.close();
