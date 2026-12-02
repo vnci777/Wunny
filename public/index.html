@@ -2625,7 +2625,7 @@ function authHTML(mode, msg){
     <button type="button" role="tab" aria-selected="${mode==="login" || mode==="forgot"}" data-auth="login">Log in</button></div>`;
   const pw = `<label class="showpw"><input type="checkbox" data-showpw> Show password</label>`;
   const demoCta = `<div class="demo-cta"><p><b>In the Wunny demo?</b> Skip the password and jump right in.</p>
-    <button class="btn shine" type="button" data-auth="demo">${IC.people}Join the demo</button></div>`;
+    <button class="btn shine ok" type="button" data-auth="demo">${IC.people}Join the demo</button></div>`;
   const perks = `<ul class="perks"><li>${IC.check}Keep your streak going</li><li>${IC.check}Pick up on any device</li><li>${IC.check}${ALL.length} lessons, 10 minutes a day</li><li class="perk-ubc">${IC.cap}Built by students at UBC</li></ul>`;
   const intro = mode==="signup"
     ? `<div class="auth-intro"><span class="pill"><span class="dot"></span>10 minutes of Cantonese a day</span>
@@ -2668,7 +2668,7 @@ function authHTML(mode, msg){
         <p class="rule" id="dmRule">Your <b>first and last name</b> as one word, all lowercase. Jane Doe would type <b>janedoe</b>.</p>
         <input class="inp" id="dmUser" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="32" placeholder="firstnamelastname" aria-describedby="dmRule"></div>
       <p class="gerr" id="gErr" role="alert">${esc(msg)}</p>
-      <button class="btn shine" type="submit">Join the demo</button>
+      <button class="btn shine ok" type="submit">Join the demo</button>
       <p class="fine">Your password is the demo room password, so you can log back in any time. Other players in the room see your name and score.</p>
       <p class="fine"><button class="linkish" type="button" data-auth="signup">Not in the demo? Make a normal account</button></p>
     </form></div>`;
