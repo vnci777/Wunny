@@ -2625,7 +2625,7 @@ function authHTML(mode, msg){
   const pw = `<label class="showpw"><input type="checkbox" data-showpw> Show password</label>`;
   const demoCta = `<div class="demo-cta"><p><b>In the Wunny demo?</b> No account needed. Jump right in.</p>
     <button class="btn shine ok" type="button" data-auth="demo">${IC.people}Join the demo</button></div>`;
-  const perks = `<ul class="perks"><li>${IC.check}Keep your streak going</li><li>${IC.check}Pick up on any device</li><li>${IC.check}${ALL.length} lessons, 10 minutes a day</li><li class="perk-ubc">${IC.cap}Built by students at UBC</li></ul>`;
+  const perks = `<ul class="perks"><li>${IC.check}Keep your streak going</li><li>${IC.check}Pick up on any device</li><li>${IC.check}${ALL.length} lessons, 10 minutes a day</li></ul>`;
   const intro = mode==="signup"
     ? `<div class="auth-intro"><span class="pill"><span class="dot"></span>10 minutes of Cantonese a day</span>
         <h2 id="authTitle">Join <span class="g">Wunny</span></h2>
@@ -2661,11 +2661,10 @@ function authHTML(mode, msg){
     </form>`;
   if(mode==="demo") return `<div class="auth-intro"><span class="pill"><span class="dot"></span>Wunny demo</span>
         <h2 id="authTitle">Join the <span class="g">demo</span></h2>
-        <p class="lead">No account needed. Type your first name and the demo password to go straight into the demo room.</p><ul class="perks"><li>${IC.check}No account or email needed</li><li>${IC.check}Your name is removed when you leave</li><li>${IC.check}Learn alongside everyone in the room</li><li class="perk-ubc">${IC.cap}Built by students at UBC</li></ul></div>
+        <p class="lead">No account needed. Type your first name and the demo password to go straight into the demo room.</p><ul class="perks"><li>${IC.check}No account or email needed</li><li>${IC.check}Your name is removed when you leave</li><li>${IC.check}Learn alongside everyone in the room</li></ul></div>
     <div class="auth-form">${tabs}<form class="gform" id="demoForm" novalidate>
       <div class="field"><label for="dmName">Your first name</label>
-        <p class="rule" id="dmRule">It shows on the room scoreboard while you play. We don't save it.</p>
-        <input class="inp" id="dmName" autocomplete="given-name" autocorrect="off" spellcheck="false" maxlength="24" placeholder="Jane" aria-describedby="dmRule"></div>
+        <input class="inp" id="dmName" autocomplete="given-name" autocorrect="off" spellcheck="false" maxlength="24" placeholder="Jane"></div>
       <div class="field"><label for="dmPass">Demo password</label>
         <input class="inp" id="dmPass" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
       ${pw}
