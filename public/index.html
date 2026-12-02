@@ -1193,7 +1193,6 @@ img{height:auto}
 @keyframes gShift{0%,100%{background-position:0 0}50%{background-position:100% 0}}
 .view:not([hidden])>main,.view:not([hidden])>.wrap{animation:viewIn .5s cubic-bezier(.2,.8,.2,1) both}
 @keyframes viewIn{from{opacity:.001;transform:translateY(10px)}to{opacity:1;transform:none}}
-.today,.streak,.gcard{transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .3s;transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))}
 .today::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;opacity:var(--glow,0);transition:opacity .3s;
   background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%),rgba(63,208,220,.22),rgba(255,255,255,0) 60%)}
 .sr-in{opacity:0;transform:translateY(22px) scale(.985);transition:opacity .7s cubic-bezier(.2,.8,.2,1),transform .7s cubic-bezier(.2,.8,.2,1);transition-delay:calc(var(--sd,0) * 70ms)}
@@ -2601,7 +2600,7 @@ async function api(path, {method="GET", body}={}){
   const ctl = new AbortController(), timer = setTimeout(()=>ctl.abort(), 12000);
   try{
     const r = await fetch(API + path, {method, signal:ctl.signal,
-      headers:{"Content-Type":"application/json", ...(AUTH.token ? {Authorization:"Bearer " + AUTH.token} : {})},
+      headers:{"Content-Type":"application/json", ...((path.startsWith("/group/") && G.guest) ? {Authorization:"Bearer " + G.guest} : AUTH.token ? {Authorization:"Bearer " + AUTH.token} : {})},
       body: body ? JSON.stringify(body) : undefined});
     let data = {}; try{ data = await r.json(); }catch(e){}
     if(!r.ok){ const err = new Error(data.error || "Something went wrong. Try again."); err.status = r.status; err.data = data; throw err; }
@@ -2624,7 +2623,7 @@ function authHTML(mode, msg){
     <button type="button" role="tab" aria-selected="${mode==="signup"}" data-auth="signup">Sign up</button>
     <button type="button" role="tab" aria-selected="${mode==="login" || mode==="forgot"}" data-auth="login">Log in</button></div>`;
   const pw = `<label class="showpw"><input type="checkbox" data-showpw> Show password</label>`;
-  const demoCta = `<div class="demo-cta"><p><b>In the Wunny demo?</b> Skip the password and jump right in.</p>
+  const demoCta = `<div class="demo-cta"><p><b>In the Wunny demo?</b> No account needed. Jump right in.</p>
     <button class="btn shine ok" type="button" data-auth="demo">${IC.people}Join the demo</button></div>`;
   const perks = `<ul class="perks"><li>${IC.check}Keep your streak going</li><li>${IC.check}Pick up on any device</li><li>${IC.check}${ALL.length} lessons, 10 minutes a day</li><li class="perk-ubc">${IC.cap}Built by students at UBC</li></ul>`;
   const intro = mode==="signup"
@@ -2662,14 +2661,17 @@ function authHTML(mode, msg){
     </form>`;
   if(mode==="demo") return `<div class="auth-intro"><span class="pill"><span class="dot"></span>Wunny demo</span>
         <h2 id="authTitle">Join the <span class="g">demo</span></h2>
-        <p class="lead">Just type your name. We'll set up your account and take you straight into the demo room.</p>${perks}</div>
+        <p class="lead">No account needed. Type your first name and the demo password to go straight into the demo room.</p><ul class="perks"><li>${IC.check}No account or email needed</li><li>${IC.check}Your name is removed when you leave</li><li>${IC.check}Learn alongside everyone in the room</li><li class="perk-ubc">${IC.cap}Built by students at UBC</li></ul></div>
     <div class="auth-form">${tabs}<form class="gform" id="demoForm" novalidate>
-      <div class="field"><label for="dmUser">Your name</label>
-        <p class="rule" id="dmRule">Your <b>first and last name</b> as one word, all lowercase. Jane Doe would type <b>janedoe</b>.</p>
-        <input class="inp" id="dmUser" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="32" placeholder="firstnamelastname" aria-describedby="dmRule"></div>
+      <div class="field"><label for="dmName">Your first name</label>
+        <p class="rule" id="dmRule">It shows on the room scoreboard while you play. We don't save it.</p>
+        <input class="inp" id="dmName" autocomplete="given-name" autocorrect="off" spellcheck="false" maxlength="24" placeholder="Jane" aria-describedby="dmRule"></div>
+      <div class="field"><label for="dmPass">Demo password</label>
+        <input class="inp" id="dmPass" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+      ${pw}
       <p class="gerr" id="gErr" role="alert">${esc(msg)}</p>
       <button class="btn shine ok" type="submit">Join the demo</button>
-      <p class="fine">Your password is the demo room password, so you can log back in any time. Other players in the room see your name and score.</p>
+      <p class="fine">Ask the Wunny team for the demo password. Nothing from the demo is saved to an account.</p>
       <p class="fine"><button class="linkish" type="button" data-auth="signup">Not in the demo? Make a normal account</button></p>
     </form></div>`;
   if(mode==="forgot") return `<div class="auth-intro"><span class="pill"><span class="dot"></span>Password help</span>
@@ -2756,16 +2758,17 @@ async function submitAuth(form){
     return;
   }
   if(form.id==="demoForm"){
-    const u = $("#dmUser").value.trim().toLowerCase();
-    if(!u) return gErr("Type your first and last name as one word, like janedoe.");
-    if(!/^[a-z]+$/.test(u)) return gErr("Use lowercase English letters only, a to z, with no spaces.");
-    if(u.length < 2) return gErr("That looks too short. Use your first and last name together.");
+    const name = $("#dmName").value.trim(), password = $("#dmPass").value;
+    if(!name) return gErr("Type your first name, like Jane.");
+    if(!/^[A-Za-z][A-Za-z '-]{0,23}$/.test(name)) return gErr("Use English letters for your name, like Jane.");
+    if(!password) return gErr("Type the demo password.");
     busy(true, "Joining the demo…");
     try{
-      const hasLocal = Object.keys(S.done).length > 0 || (S.xp||0) > 0;
-      const r = await api("/demo", {method:"POST", body:{username:u, progress: hasLocal ? S : null}});
-      await signedIn(r, r.isNew, true);
-      if(r.room && AUTH.profile){ G.room = r.room; G.roster = r.roster || []; G.speed = 0; G.seen = []; G.li = -1; startGroup(); }
+      const r = await api("/demo", {method:"POST", body:{name, password}});
+      G.guest = r.guest; G.me = r.me; G.name = r.name;
+      G.room = r.room; G.roster = r.roster || []; G.speed = 0; G.seen = []; G.li = -1;
+      const d = $("#authDlg"); if(d.open) d.close();
+      startGroup();
     }catch(e){ busy(false); gErr(e.message); }
     return;
   }
@@ -2791,7 +2794,7 @@ async function submitAuth(form){
   }
 }
 
-async function signedIn(r, isNew, demo){
+async function signedIn(r, isNew){
   if(r.token){ AUTH.token = r.token; lsSet(TOKEN_KEY, r.token); }
   if(r.user && r.user.pending){ AUTH.profile = null; AUTH.pending = r.user.username; return openPending(); }
   AUTH.profile = r.user;
@@ -2810,7 +2813,6 @@ async function signedIn(r, isNew, demo){
     d.classList.remove("leaving"); d.close();
   }
   route();
-  if(demo){ if(amAdmin()) adminAlert(); return; }
   toast(isNew ? `Welcome to Wunny, ${r.user.username}!` : `Welcome back, ${r.user.username}!`);
   if(isNew){ sfxWin(); confetti(); }
   setTimeout(()=>{ if(isNew && !S.intro) openIntro(showTips); else showTips(); }, isNew ? 1300 : 500);
@@ -3831,7 +3833,10 @@ async function submitBonus(f){
 /* ---------- Group sessions ----------
    One room for now: "demo". Everyone who joins drops straight into a trial lesson that mixes all 14 lessons.
    It never ends: short rounds of 8 questions, a scoreboard between rounds, and a 15-second speed round whenever you like. */
-const G = {room:null, roster:[], t:0, pingT:0, speed:0};
+const G = {room:null, roster:[], t:0, pingT:0, speed:0, guest:null, me:null, name:""};
+// Demo guests are matched by their guest id; everyone else by username.
+const myName = () => G.guest ? G.name : (AUTH.profile ? AUTH.profile.username : "");
+const isMe = m => G.guest ? m.id===G.me : !!AUTH.profile && m.username===AUTH.profile.username;
 const GROUP_ROUND = 8;
 /* The demo is for people who have never seen Cantonese and are using Wunny for the first time.
    Each round is a real lesson, taught in course order: the lesson card, every new word introduced
@@ -3908,24 +3913,27 @@ async function groupPing(){
     const r = await api("/group/ping", {method:"POST", body:{room:G.room, score:groupScore(), speed:G.speed, round:Q.round}});
     G.roster = r.roster || []; groupBar();
     const b = $("#gBoard"); if(b) b.innerHTML = boardRows();
-  }catch(e){ if(e.status===401) return expired(); }
+  }catch(e){
+    if(e.status===401 && G.guest){ G.room = null; leaveGroup(); show("home"); return toast("Your demo session ended. Join the demo again to keep playing."); }
+    if(e.status===401) return expired();
+  }
 }
 function groupTouch(){ clearTimeout(G.pingT); G.pingT = setTimeout(groupPing, 350); groupBar(); }
 function groupBar(){
   const on = !!(Q && Q.mode==="group"), bar = $("#gBar"); if(!bar) return;
   bar.hidden = !on; if(!on) return;
-  const me = AUTH.profile ? AUTH.profile.username : "", n = Math.max(1, G.roster.length);
-  const sorted = G.roster.map(m=>m.username===me ? {...m, score:groupScore()} : m).sort((a,b)=>b.score-a.score);
-  const rank = Math.max(1, sorted.findIndex(m=>m.username===me) + 1);
+  const n = Math.max(1, G.roster.length);
+  const sorted = G.roster.map(m=>isMe(m) ? {...m, score:groupScore(), you:1} : m).sort((a,b)=>b.score-a.score);
+  const rank = Math.max(1, sorted.findIndex(m=>m.you) + 1);
   $("#gChip").innerHTML = `${IC.people}<b>${groupScore()}</b><span class="long">pts ·</span> #${rank}<span class="long"> of ${n}</span>`;
   $("#gSpeed").hidden = speedLive();
 }
 function boardRows(){
-  const me = AUTH.profile ? AUTH.profile.username : "";
-  let rows = G.roster.map(m=>m.username===me ? {...m, score:groupScore(), speed:G.speed} : m);
-  if(me && !rows.some(m=>m.username===me)) rows.push({username:me, score:groupScore(), speed:G.speed, round:Q ? Q.round : 1});
+  const me = myName();
+  let rows = G.roster.map(m=>isMe(m) ? {...m, score:groupScore(), speed:G.speed, you:1} : m);
+  if(me && !rows.some(m=>m.you)) rows.push({username:me, score:groupScore(), speed:G.speed, round:Q ? Q.round : 1, you:1});
   rows.sort((a,b)=>b.score-a.score);
-  return rows.map((m,k)=>`<li class="${m.username===me ? "me" : ""}" style="--i:${k}"><span class="rk">${k+1}</span><span class="nm">${esc(m.username)}${m.username===me ? " (you)" : ""}<small>Round ${m.round||1}${m.speed ? ` · speed best ${m.speed}` : ""}</small></span><span class="sc">${m.score}</span></li>`).join("");
+  return rows.map((m,k)=>`<li class="${m.you ? "me" : ""}" style="--i:${k}"><span class="rk">${k+1}</span><span class="nm">${esc(m.username)}${m.you ? " (you)" : ""}<small>Round ${m.round||1}${m.speed ? ` · speed best ${m.speed}` : ""}</small></span><span class="sc">${m.score}</span></li>`).join("");
 }
 function openBoard(){
   $("#boardIn").innerHTML = `<div class="dlg-h"><h2 id="boardTitle">Room ${esc(G.room||"")}</h2><button class="icon-btn" type="button" data-close aria-label="Close">${IC.x}</button></div>
@@ -3954,6 +3962,7 @@ function leaveGroup(){
   clearInterval(G.t); clearTimeout(G.pingT);
   const room = G.room; G.room = null; G.roster = [];
   if(room) api("/group/leave", {method:"POST", body:{room}}).catch(()=>{});
+  G.guest = null; G.me = null; G.name = "";
   const bar = $("#gBar"); if(bar) bar.hidden = true;
 }
 
@@ -4041,16 +4050,15 @@ function logoSet(hidden){
 }
 
 /* ---------- Extra motion ---------- */
-// Cards lean towards the mouse, sections fade up as they scroll in, and the big watermark drifts with the page.
+// A soft blue glow follows the mouse on the lesson card, sections fade up as they scroll in, and the big watermark drifts with the page.
 if(FINE.matches){
   document.addEventListener("pointermove", e=>{
     if(calm()) return;
-    const c = e.target.closest && e.target.closest(".today,.streak,.gcard");
-    document.querySelectorAll(".tilting").forEach(x=>{ if(x!==c){ x.classList.remove("tilting"); x.style.removeProperty("--rx"); x.style.removeProperty("--ry"); x.style.removeProperty("--glow"); } });
+    const c = e.target.closest && e.target.closest(".today");
+    document.querySelectorAll(".tilting").forEach(x=>{ if(x!==c){ x.classList.remove("tilting"); x.style.removeProperty("--glow"); } });
     if(!c) return;
     const r = c.getBoundingClientRect(), px = (e.clientX-r.left)/r.width, py = (e.clientY-r.top)/r.height;
     c.classList.add("tilting");
-    c.style.setProperty("--ry", ((px-.5)*5).toFixed(2)+"deg"); c.style.setProperty("--rx", ((.5-py)*4).toFixed(2)+"deg");
     c.style.setProperty("--mx", (px*100).toFixed(1)+"%"); c.style.setProperty("--my", (py*100).toFixed(1)+"%"); c.style.setProperty("--glow", "1");
   }, {passive:true});
 }

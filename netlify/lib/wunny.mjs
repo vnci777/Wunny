@@ -92,9 +92,6 @@ const fingerprint = (t) => crypto.createHash("sha256").update("wunny|" + String(
 const BONUS_HASH = "9b1103eb50f81edd656b26f3baa16b23de30ea3f6e072af8b2e4c7de16cdd5a3";
 const ROOMS = { demo: "256568f57b3368297b8c27dd5a5a38269427071a9a1f45004f2aac936dab76bb" };
 const ROOM_SEEN_MS = 40000;
-// Demo learners' accounts all use the demo room password. This is a ready-made scrypt hash of it,
-// so the password itself never sits in the code. If DEMO_ROOM_PASSWORD is set on Netlify, that one is used instead.
-const DEMO_LOGIN = { salt: "ZU09vDr3QvddsGx8Fnii1Q==", hash: "CirIuIMIrjeKp46XIL4aTsTrq8eJTmMqa37CdVH1qS1jivC/eHlMR7jw06wzyCq7hLVy49MnMr9L6NIZjUJh7Q==" };
 const sameHash = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 // The bonus lesson lives here, not in the page, so nobody can read it before they unlock it.
@@ -119,19 +116,32 @@ export function makeHandler(store, getEnv = () => undefined) {
     const want = room === "demo" && getEnv("DEMO_ROOM_PASSWORD") ? fingerprint(getEnv("DEMO_ROOM_PASSWORD")) : ROOMS[room];
     return sameHash(fingerprint(pw), want);
   };
-  const demoLogin = async () => (getEnv("DEMO_ROOM_PASSWORD") ? hashPassword(getEnv("DEMO_ROOM_PASSWORD")) : { ...DEMO_LOGIN });
-  const demoPassword = (u) => (getEnv("DEMO_ROOM_PASSWORD") ? checkPassword(getEnv("DEMO_ROOM_PASSWORD"), u) : Promise.resolve(u.salt === DEMO_LOGIN.salt && u.hash === DEMO_LOGIN.hash));
+  // Demo guests: a short-lived pass, no account. Passes and scoreboard spots older than GUEST_HOURS are cleared.
+  const GUEST_HOURS = 6;
+  const guestKey = (token) => "guests/" + token;
+  async function guestFrom(req) {
+    const m = (req.headers.get("authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{20,100})$/);
+    if (!m) return null;
+    const g = await store.get(guestKey(m[1]), { type: "json" });
+    if (!g) return null;
+    if (Date.now() - g.created > GUEST_HOURS * 36e5) { await store.delete(guestKey(m[1])); return null; }
+    return { ...g, token: m[1] };
+  }
   const memberKey = (room, name) => `rooms/${room}/${name}`;
   // Everyone seen in the room in the last 40 seconds, best score first.
   async function roster(room) {
     const { blobs } = await store.list({ prefix: `rooms/${room}/` });
-    const all = (await Promise.all(blobs.map((x) => store.get(x.key, { type: "json" })))).filter(Boolean);
+    const raw = await Promise.all(blobs.map((x) => store.get(x.key, { type: "json" })));
     const now = Date.now();
-    return all
+    // Guests who closed the tab without leaving: remove their name after 10 minutes away.
+    await Promise.all(blobs.filter((x, i) => x.key.includes("/guest-") && (!raw[i] || now - raw[i].at > 600000)).map((x) => store.delete(x.key)));
+    return raw
+      .map((m, i) => m && { ...m, id: blobs[i].key.split("/").pop() })
+      .filter(Boolean)
       .filter((m) => now - m.at < ROOM_SEEN_MS)
       .sort((a, b) => b.score - a.score || a.joined - b.joined)
       .slice(0, 60)
-      .map((m) => ({ username: m.username, score: m.score, speed: m.speed, round: m.round }));
+      .map((m) => ({ username: m.username, score: m.score, speed: m.speed, round: m.round, ...(m.guest ? { id: m.id } : {}) }));
   }
   const num = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
 
@@ -236,48 +246,46 @@ export function makeHandler(store, getEnv = () => undefined) {
         return json(201, { token, user: publicUser(user), progress: user.progress, epoch: 0 });
       }
 
-      // "Join the demo" on the sign-up / log-in screen: one tap with just a name.
-      // New names get an account with the demo room password; returning demo learners are logged back in.
-      // Either way they're put straight into the demo room.
+      // "Join the demo" on the sign-up / log-in screen: no account. Demo learners type a name for the
+      // scoreboard and the room password. Nothing is kept: the guest pass and scoreboard spot are deleted
+      // when they leave, and anything left behind is cleared after a few hours.
       if (path === "/demo" && method === "POST") {
         const b = await readBody(req);
-        const username = String(b.username || "").trim().toLowerCase();
-        if (!USERNAME.test(username))
-          return json(400, { error: "Type your first and last name as one word, lowercase letters only. Example: janedoe." });
-        let user = await getUser(username);
-        let isNew = false;
-        if (user) {
-          if (!(await demoPassword(user)))
-            return json(409, { error: "That name already has a Wunny account with its own password. Log in, then tap Join the demo room." });
-          if (await store.get("declined/" + username, { type: "json" }))
-            return json(401, { declined: true, error: "The Wunny team couldn't verify that name. Sign up with your real first and last name." });
-        } else {
-          if (blockedName(username))
-            return json(400, { error: "That doesn't look like a real first and last name. Wunny only makes accounts for real names." });
-          const now = Date.now();
-          user = { username, ...(await demoLogin()), demo: true, created: now, lastSeen: now, progress: cleanProgress(b.progress), fails: 0, lockUntil: 0 };
-          const why = gibberishReasons(username);
-          if (why.length) user.pending = true;
-          await store.delete("declined/" + username);
-          if (why.length) {
-            const id = now + "-" + crypto.randomBytes(4).toString("hex");
-            await store.setJSON("messages/" + id, {
-              id, kind: "verify", name: "Name check", username, reasons: why, created: now,
-              message: `${username} joined the demo, but the name was flagged as possible gibberish (${why.join(", ")}). Accept it if it's a real name, or decline it.`,
-            });
-          }
-          isNew = true;
+        const name = String(b.name || "").trim().replace(/\s+/g, " ");
+        if (!/^[A-Za-z][A-Za-z '-]{0,23}$/.test(name))
+          return json(400, { error: "Type your first name using English letters, like Jane." });
+        if (blockedName(name.toLowerCase().replace(/[^a-z]/g, "")))
+          return json(400, { error: "Please use your real first name. It shows on the room scoreboard." });
+        if (!roomOK("demo", String(b.password || ""))) {
+          await new Promise((r) => setTimeout(r, 600));
+          return json(403, { error: "That's not the demo password. Ask the Wunny team for it." });
         }
-        user.fails = 0;
-        user.lockUntil = 0;
-        user.lastSeen = Date.now();
-        await putUser(user);
-        const token = await newSession(username);
-        const out = { token, user: publicUser(user), progress: user.progress, epoch: user.epoch || 0, isNew };
-        if (user.pending) return json(isNew ? 201 : 200, out);
+        const token = crypto.randomBytes(32).toString("base64url");
+        const id = "guest-" + crypto.randomBytes(6).toString("hex");
         const now = Date.now();
-        await store.setJSON(memberKey("demo", username), { username, score: 0, speed: 0, round: 1, joined: now, at: now });
-        return json(isNew ? 201 : 200, { ...out, room: "demo", roster: await roster("demo") });
+        await store.setJSON(guestKey(token), { id, name, room: "demo", created: now });
+        await store.setJSON(memberKey("demo", id), { username: name, guest: true, score: 0, speed: 0, round: 1, joined: now, at: now });
+        return json(200, { guest: token, me: id, name, room: "demo", roster: await roster("demo") });
+      }
+
+      // Demo guests can only keep their scoreboard spot up to date and leave.
+      if ((path === "/group/ping" || path === "/group/leave") && method === "POST") {
+        const g = await guestFrom(req);
+        if (g) {
+          const b = await readBody(req);
+          const room = String(b.room || "");
+          if (room !== g.room) return json(403, { error: "That room has closed." });
+          if (path === "/group/leave") {
+            await store.delete(memberKey(room, g.id));
+            await store.delete(guestKey(g.token));
+            return json(200, { ok: true });
+          }
+          const mine = await store.get(memberKey(room, g.id), { type: "json" });
+          if (!mine) return json(401, { error: "Your demo session ended. Join the demo again." });
+          Object.assign(mine, { score: num(b.score, 100000), speed: num(b.speed, 1000), round: num(b.round, 100000) || 1, at: Date.now() });
+          await store.setJSON(memberKey(room, g.id), mine);
+          return json(200, { ok: true, roster: await roster(room) });
+        }
       }
 
       if (path === "/login" && method === "POST") {
